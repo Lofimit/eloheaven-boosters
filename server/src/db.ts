@@ -196,6 +196,8 @@ const migrations: string[] = [
     value  TEXT NOT NULL
   );
   `,
+  // 2: staff can pin a held account so it never auto-releases.
+  `ALTER TABLE accounts ADD COLUMN lease_pinned INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 function migrate() {

@@ -82,6 +82,8 @@ export interface Account {
   inUseBy: { id: number; username: string } | null;
   inUseSince: number | null;
   leaseExpiresAt: number | null;
+  leasePinned: boolean;
+  canPin: boolean;
   rankSyncedAt: number | null;
   storeSyncedAt: number | null;
   tokenStatus: "none" | "ok" | "invalid";

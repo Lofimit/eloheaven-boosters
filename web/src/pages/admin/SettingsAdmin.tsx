@@ -97,6 +97,7 @@ export default function SettingsAdmin() {
             <div>
               <label className="label">Accounts per user</label>
               <input className="input" type="number" min={1} max={10} value={s.maxActivePerUser} onChange={num("maxActivePerUser")} />
+              <p className="mt-1 text-xs text-muted">Staff have no limit.</p>
             </div>
           </div>
           <div>

@@ -401,7 +401,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       q.run(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`, [...params, id]);
       if (b.banned) {
         q.run("DELETE FROM sessions WHERE user_id = ?", [id]);
-        q.run("UPDATE accounts SET in_use_by = NULL, in_use_since = NULL, lease_expires_at = NULL WHERE in_use_by = ?", [id]);
+        q.run("UPDATE accounts SET in_use_by = NULL, in_use_since = NULL, lease_expires_at = NULL, lease_pinned = 0 WHERE in_use_by = ?", [id]);
       }
     });
     logActivity(req, "admin.user_updated", { details: { target: id, ...b } });

@@ -9,12 +9,15 @@ import { getSettings, riotApiKey } from "./settings.js";
 /**
  * Release leases that ran out. Accounts that are mid-game get 20 more minutes,
  * but anything held longer than maxHoldHours is always released (hard cap).
+ * Accounts pinned by a holder who is still staff never auto-release.
  */
 export function expireLeases() {
   const now = Date.now();
   const hardCutoff = now - getSettings().maxHoldHours * 3600_000;
   const expired = q.all<{ id: number; in_use_by: number; in_game: number; in_use_since: number }>(
-    "SELECT id, in_use_by, in_game, in_use_since FROM accounts WHERE in_use_by IS NOT NULL AND (lease_expires_at < ? OR in_use_since < ?)",
+    `SELECT id, in_use_by, in_game, in_use_since FROM accounts
+      WHERE in_use_by IS NOT NULL AND (lease_expires_at < ? OR in_use_since < ?)
+        AND NOT (lease_pinned = 1 AND in_use_by IN (SELECT id FROM users WHERE role IN ('owner','admin','moderator') AND banned = 0))`,
     [now, hardCutoff],
   );
   for (const a of expired) {
@@ -24,7 +27,7 @@ export function expireLeases() {
       q.run("UPDATE accounts SET lease_expires_at = ? WHERE id = ?", [Math.min(now + 20 * 60_000, capAt), a.id]);
       continue;
     }
-    const r = q.run("UPDATE accounts SET in_use_by = NULL, in_use_since = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND in_use_by = ?", [
+    const r = q.run("UPDATE accounts SET in_use_by = NULL, in_use_since = NULL, lease_expires_at = NULL, lease_pinned = 0, updated_at = ? WHERE id = ? AND in_use_by = ?", [
       now, a.id, a.in_use_by,
     ]);
     if (Number(r.changes)) {

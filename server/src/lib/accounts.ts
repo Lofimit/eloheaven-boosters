@@ -47,6 +47,7 @@ export interface AccountRow {
   in_use_by: number | null;
   in_use_since: number | null;
   lease_expires_at: number | null;
+  lease_pinned: number;
   created_at: number;
   updated_at: number;
   // joined
@@ -63,7 +64,7 @@ export const ACCOUNT_COLUMNS = `
   a.be, a.rp, a.refunds, a.champion_count, a.flash_on_f, a.banned, a.ban_info, a.in_game,
   a.token_status, a.store_synced_at, a.rank_synced_at, a.sync_error, a.puuid IS NOT NULL AS has_puuid,
   a.refresh_token_enc IS NOT NULL AS has_token,
-  a.in_use_by, a.in_use_since, a.lease_expires_at, a.created_at, a.updated_at,
+  a.in_use_by, a.in_use_since, a.lease_expires_at, a.lease_pinned, a.created_at, a.updated_at,
   iu.username AS in_use_username, ow.username AS owner_username`;
 
 export const ACCOUNT_JOINS = `LEFT JOIN users iu ON iu.id = a.in_use_by LEFT JOIN users ow ON ow.id = a.owner_id`;
@@ -96,6 +97,8 @@ export function serializeAccount(a: AccountRow & { has_puuid?: number; has_token
     inUseBy: a.in_use_by !== null ? { id: a.in_use_by, username: a.in_use_username ?? "someone" } : null,
     inUseSince: a.in_use_since,
     leaseExpiresAt: mine || staff ? a.lease_expires_at : null,
+    leasePinned: Boolean(a.lease_pinned),
+    canPin: mine && staff,
     rankSyncedAt: a.rank_synced_at,
     storeSyncedAt: a.store_synced_at,
     tokenStatus: a.token_status,
@@ -127,12 +130,15 @@ export function claimAccount(accountId: number, user: SessionUser) {
     if (!isStaff(user.role) && user.trust_rate < a.trust_required) {
       throw forbidden(`This account needs ${a.trust_required}% trust (you have ${user.trust_rate}%)`);
     }
-    const held = q.get<{ n: number }>("SELECT COUNT(*) AS n FROM accounts WHERE in_use_by = ?", [user.id])!.n;
-    if (held >= settings.maxActivePerUser) {
-      throw conflict(settings.maxActivePerUser === 1 ? "You're already using an account. Release it first." : `You can use at most ${settings.maxActivePerUser} accounts at once`);
+    // Staff (owner/admin/moderator) can hold any number of accounts at once.
+    if (!isStaff(user.role)) {
+      const held = q.get<{ n: number }>("SELECT COUNT(*) AS n FROM accounts WHERE in_use_by = ?", [user.id])!.n;
+      if (held >= settings.maxActivePerUser) {
+        throw conflict(settings.maxActivePerUser === 1 ? "You're already using an account. Release it first." : `You can use at most ${settings.maxActivePerUser} accounts at once`);
+      }
     }
     const now = Date.now();
-    const r = q.run("UPDATE accounts SET in_use_by = ?, in_use_since = ?, lease_expires_at = ?, updated_at = ? WHERE id = ? AND in_use_by IS NULL", [
+    const r = q.run("UPDATE accounts SET in_use_by = ?, in_use_since = ?, lease_expires_at = ?, lease_pinned = 0, updated_at = ? WHERE id = ? AND in_use_by IS NULL", [
       user.id, now, now + Math.min(settings.leaseHours, settings.maxHoldHours) * 3600_000, now, accountId,
     ]);
     if (Number(r.changes) === 0) throw conflict("Someone just grabbed this account");
@@ -143,7 +149,7 @@ export function releaseAccount(accountId: number): { userId: number | null; held
   return tx(() => {
     const a = q.get<{ in_use_by: number | null; in_use_since: number | null }>("SELECT in_use_by, in_use_since FROM accounts WHERE id = ?", [accountId]);
     if (!a) throw notFound("Account not found");
-    q.run("UPDATE accounts SET in_use_by = NULL, in_use_since = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?", [Date.now(), accountId]);
+    q.run("UPDATE accounts SET in_use_by = NULL, in_use_since = NULL, lease_expires_at = NULL, lease_pinned = 0, updated_at = ? WHERE id = ?", [Date.now(), accountId]);
     return { userId: a.in_use_by, heldMs: a.in_use_since ? Date.now() - a.in_use_since : 0 };
   });
 }

@@ -135,6 +135,28 @@ export default async function accountRoutes(app: FastifyInstance) {
     return { ok: true, leaseExpiresAt: expires };
   });
 
+  /** Staff only: pin (never auto-release) or unpin an account they're holding. */
+  app.post("/api/accounts/:id/pin", async (req) => {
+    const user = requireUser(req);
+    if (!isStaff(user.role)) throw forbidden("Only staff can pin accounts");
+    const { id } = parse(idParam, req.params);
+    const { pinned } = parse(z.object({ pinned: z.boolean() }), req.body ?? {});
+    const row = q.get<{ id: number }>("SELECT id FROM accounts WHERE id = ? AND in_use_by = ?", [id, user.id]);
+    if (!row) throw forbidden("You're not using this account");
+    if (pinned) {
+      q.run("UPDATE accounts SET lease_pinned = 1 WHERE id = ? AND in_use_by = ?", [id, user.id]);
+    } else {
+      // Unpinning restarts the clock so the hard cap doesn't release it right away.
+      const now = Date.now();
+      const s = getSettings();
+      q.run("UPDATE accounts SET lease_pinned = 0, in_use_since = ?, lease_expires_at = ? WHERE id = ? AND in_use_by = ?", [
+        now, now + Math.min(s.leaseHours, s.maxHoldHours) * 3600_000, id, user.id,
+      ]);
+    }
+    logActivity(req, pinned ? "account.pin" : "account.unpin", { accountId: id });
+    return { ok: true, pinned };
+  });
+
   app.get("/api/accounts/:id/credentials", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
     const user = requireUser(req);
     const { id } = parse(idParam, req.params);

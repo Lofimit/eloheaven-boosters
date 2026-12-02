@@ -78,6 +78,8 @@ export const ACTION_LABEL: Record<string, string> = {
   "account.claim": "Claimed",
   "account.release": "Released",
   "account.auto_release": "Auto-released",
+  "account.pin": "Pinned",
+  "account.unpin": "Unpinned",
   "account.force_release": "Force-released",
   "account.credentials": "Viewed login",
   "auth.login": "Signed in",

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, KeyRound, LogOut, Play, RefreshCw, TimerReset } from "lucide-react";
+import { Clock, KeyRound, LogOut, Pin, PinOff, Play, RefreshCw, TimerReset } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { duration } from "../lib/format";
 import { useNow } from "../lib/hooks";
@@ -78,6 +78,14 @@ export function AccountActions({ a, compact }: { a: Account; compact?: boolean }
     },
     onError: (e) => toast("error", errMsg(e)),
   });
+  const pin = useMutation({
+    mutationFn: (pinned: boolean) => api.post(`/api/accounts/${a.id}/pin`, { pinned }),
+    onSuccess: (_r, pinned) => {
+      toast("ok", pinned ? "Pinned: this account won't auto-release" : "Unpinned: the lease timer is running again");
+      invalidate();
+    },
+    onError: (e) => toast("error", errMsg(e)),
+  });
   const refresh = useMutation({
     mutationFn: () => api.post<{ ok: boolean; message: string }>(`/api/accounts/${a.id}/refresh`),
     onSuccess: (r) => {
@@ -94,9 +102,21 @@ export function AccountActions({ a, compact }: { a: Account; compact?: boolean }
         <button className="btn btn-primary" onClick={() => setShowCreds(true)}>
           <KeyRound className="size-4" /> Show login
         </button>
-        <button className="btn btn-ghost" onClick={() => extend.mutate()} disabled={extend.isPending} title="Reset the lease timer">
-          <TimerReset className="size-4" /> Extend
-        </button>
+        {!a.leasePinned && (
+          <button className="btn btn-ghost" onClick={() => extend.mutate()} disabled={extend.isPending} title="Reset the lease timer">
+            <TimerReset className="size-4" /> Extend
+          </button>
+        )}
+        {a.canPin && (
+          <button
+            className={cx("btn btn-ghost", a.leasePinned && "text-sakura")}
+            onClick={() => pin.mutate(!a.leasePinned)}
+            disabled={pin.isPending}
+            title={a.leasePinned ? "Let this account auto-release again" : "Keep this account until you release it yourself"}
+          >
+            {a.leasePinned ? <PinOff className="size-4" /> : <Pin className="size-4" />} {a.leasePinned ? "Unpin" : "Pin"}
+          </button>
+        )}
         {!compact && (
           <button className="btn btn-ghost" onClick={() => refresh.mutate()} disabled={refresh.isPending} title="Refresh rank from Riot">
             <RefreshCw className={cx("size-4", refresh.isPending && "animate-spin")} /> Refresh
@@ -105,7 +125,11 @@ export function AccountActions({ a, compact }: { a: Account; compact?: boolean }
         <ConfirmButton className="btn btn-danger" onConfirm={() => release.mutate()} confirmText="Click to confirm" disabled={release.isPending}>
           <LogOut className="size-4" /> Release
         </ConfirmButton>
-        {left !== null && (
+        {a.leasePinned ? (
+          <span className="flex items-center gap-1.5 text-xs text-muted">
+            <Pin className="size-3.5" /> pinned, won't auto-release
+          </span>
+        ) : left !== null && (
           <span className={cx("flex items-center gap-1.5 text-xs", left < 15 * 60_000 ? "text-warn" : "text-muted")}>
             <Clock className="size-3.5" /> {left > 0 ? `auto-release in ${duration(left)}` : "releasing soon"}
             {a.inGame && " · paused while in game"}
