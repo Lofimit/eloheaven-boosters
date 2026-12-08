@@ -90,13 +90,14 @@ export default function AccountDetail() {
       </section>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <Card className="flex flex-col lg:col-span-2">
           <h2 className="mb-5 text-lg font-bold">Ranked</h2>
-          <div className="grid gap-6 sm:grid-cols-2">
+          {/* Card stretches to the wallet card's height: keep the ranks centred and the footer at the bottom. */}
+          <div className="my-auto grid gap-6 sm:grid-cols-2">
             <RankBlock label="Solo / Duo" r={a.solo} size="lg" />
             <RankBlock label="Flex 5v5" r={a.flex} size="lg" />
           </div>
-          <p className="mt-6 text-xs text-muted">Updated {timeAgo(a.rankSyncedAt)} from Riot's official API.</p>
+          <p className="mt-6 pt-2 text-xs text-muted">Updated {timeAgo(a.rankSyncedAt)} from Riot's official API.</p>
           {a.syncError && <p className="mt-2 text-xs text-warn">Last sync problem: {a.syncError}</p>}
         </Card>
 

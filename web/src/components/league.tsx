@@ -11,14 +11,22 @@ export function RankBlock({ label, r, size = "md" }: { label: string; r: QueueRa
   const img = size === "lg" ? "size-20" : size === "md" ? "size-12" : "size-9";
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <img src={rankImg(r.tier)} alt="" loading="lazy" className={cx(img, "shrink-0 object-contain drop-shadow-[0_0_10px_rgb(244_170_255_/_0.15)]")} />
+      {r.placements?.tier ? (
+        // In placements: show the provisional rank's emblem, faded, with a "P" badge.
+        <div className="relative shrink-0" title="In placements">
+          <img src={rankImg(r.placements.tier)} alt="" loading="lazy" className={cx(img, "object-contain opacity-60 grayscale-[45%]")} />
+          <span className="absolute -right-1 -bottom-1 rounded-md border border-warn/40 bg-ink px-1 text-[10px] leading-4 font-bold text-warn">P</span>
+        </div>
+      ) : (
+        <img src={rankImg(r.tier)} alt="" loading="lazy" className={cx(img, "shrink-0 object-contain drop-shadow-[0_0_10px_rgb(244_170_255_/_0.15)]")} />
+      )}
       <div className="min-w-0">
         <p className="text-[10px] font-semibold tracking-widest text-muted uppercase">{label}</p>
         <p className={cx("truncate font-display font-bold", tierColor(r.tier ?? r.placements?.tier ?? null), size === "lg" ? "text-2xl" : "text-sm")}>
           {rankLabel(r)}
           {r.tier && <span className="ml-1.5 font-sans text-xs font-medium text-muted">{r.lp} LP</span>}
         </p>
-        {r.placements && (
+        {r.placements && size === "lg" && (
           <p className="text-xs text-warn" title={r.placements.fromPrevSeason ? "Rank shown is last season's" : undefined}>
             Placements · {r.placements.gamesLeft} game{r.placements.gamesLeft === 1 ? "" : "s"} left
           </p>
