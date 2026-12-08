@@ -123,7 +123,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       in_use: "a.in_use_by IS NOT NULL",
       available: "a.in_use_by IS NULL AND a.banned = 0 AND a.active = 1",
       banned: `(a.banned = 1 OR a.ban_until > ${Date.now()})`,
-      warnings: `(a.restrictions != '[]' OR a.ban_until > ${Date.now()})`,
+      warnings: `(a.restrictions LIKE '%"severity":"warn"%' AND a.banned = 0 AND COALESCE(a.ban_until, 0) < ${Date.now()})`,
       inactive: "a.active = 0",
       error: "a.sync_error IS NOT NULL",
       token_ok: "a.token_status = 'ok'",

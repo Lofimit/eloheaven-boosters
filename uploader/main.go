@@ -304,13 +304,18 @@ func readRiotClient(rc *local, p *Payload) error {
 	banned := false
 	now := time.Now().UnixMilli()
 	for _, r := range ui.Ban.Restrictions {
+		logf("restriction: type=%s scope=%s reason=%s exp=%d", r.Type, r.Scope, r.Reason, r.Dat.ExpirationMillis)
+	}
+	for _, r := range ui.Ban.Restrictions {
 		if r.Scope != "" && r.Scope != "lol" && r.Scope != "riot" {
 			continue // e.g. a Valorant-only restriction
 		}
 		t := strings.ToUpper(r.Type)
 		reason := strings.ReplaceAll(strings.ToLower(r.Reason), "_", " ")
+		exp0 := r.Dat.ExpirationMillis
+		isBan := strings.Contains(t, "BAN") && !strings.Contains(t, "CHAT") && !strings.Contains(t, "TEXT")
 		switch {
-		case strings.Contains(t, "PERMANENT"):
+		case strings.Contains(t, "PERMANENT") || (isBan && exp0 <= 0):
 			banned = true
 			info := "Permanent ban"
 			if reason != "" {
@@ -318,7 +323,7 @@ func readRiotClient(rc *local, p *Payload) error {
 			}
 			p.BanInfo = &info
 			p.Restrictions = append(p.Restrictions, Restriction{Code: r.Type, Label: info, Severity: "ban"})
-		case strings.Contains(t, "TIME_BAN") || strings.Contains(t, "TIMEBAN") || strings.Contains(t, "TEMP"):
+		case isBan || strings.Contains(t, "TIMEBAN"):
 			exp := r.Dat.ExpirationMillis
 			if exp > 0 && exp < now {
 				continue
@@ -332,12 +337,6 @@ func readRiotClient(rc *local, p *Payload) error {
 				label += " (" + reason + ")"
 			}
 			p.Restrictions = append(p.Restrictions, Restriction{Code: r.Type, Label: label, Severity: "ban", Until: nonZero(exp)})
-		default:
-			exp := r.Dat.ExpirationMillis
-			if exp > 0 && exp < now {
-				continue
-			}
-			p.Restrictions = append(p.Restrictions, Restriction{Code: r.Type, Label: humanize(r.Type), Severity: "warn", Until: nonZero(exp)})
 		}
 	}
 	p.Banned = &banned
@@ -493,10 +492,13 @@ func readLeague(lc *local, p *Payload) error {
 		lc.do("POST", "/lol-lobby/v2/eligibility/self", &elig) == nil
 	if eligOK {
 		for _, e := range elig {
-			if e.QueueID != 420 && e.QueueID != 440 {
+			if e.QueueID != 420 {
 				continue
 			}
 			for _, r := range e.Restrictions {
+				if r.Code == "PlayerTimedRestriction" || r.Code == "QueueDodgerRestriction" || r.Code == "PlayerDodgeRestriction" {
+					continue // short queue timers don't lock ranked
+				}
 				addRestriction(p, eligibilityRestriction(r.Code, r.Args, r.Expires))
 			}
 		}
@@ -639,7 +641,7 @@ func main() {
 		msgBox(title, "Couldn't read the account.\n\nOpen League of Legends, log into the account, wait for the home screen, then run this again.", mbIconError)
 		return
 	}
-	if lcErr != nil && (p.Banned == nil || !*p.Banned) && p.BanUntil == nil {
+	if lcErr != nil && len(p.Restrictions) == 0 {
 		msgBox(title, "Only the Riot Client is open.\n\nLaunch League of Legends and wait for the home screen so champions, BE and rank can be read, then run this again.", mbIconWarn)
 		return
 	}
@@ -681,7 +683,7 @@ func main() {
 		lines = append(lines, fmt.Sprintf("Solo/Duo: in placements (%d games left)", p.Solo.Placements))
 	}
 	if len(p.Restrictions) > 0 {
-		lines = append(lines, "", "Warnings:")
+		lines = append(lines, "", "Problems:")
 		for _, r := range p.Restrictions {
 			lines = append(lines, "• "+r.Label)
 		}

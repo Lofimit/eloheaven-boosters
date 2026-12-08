@@ -44,7 +44,7 @@ export default function AccountsAdmin() {
         </select>
         <select className="input w-auto" value={f.status} onChange={(e) => set("status", e.target.value)} aria-label="Status">
           <option value="">Any status</option><option value="available">Available</option><option value="in_use">In use</option>
-          <option value="banned">Banned</option><option value="warnings">Has warnings</option><option value="inactive">Hidden</option><option value="error">Sync error</option><option value="token_ok">Working token</option>
+          <option value="banned">Banned</option><option value="warnings">Ranked locked</option><option value="inactive">Hidden</option><option value="error">Sync error</option><option value="token_ok">Working token</option>
         </select>
         <button className="btn btn-primary" onClick={() => setEditing("new")}><Plus className="size-4" /> New account</button>
       </div>
@@ -71,8 +71,8 @@ export default function AccountsAdmin() {
                   <td className="p-3 text-xs">
                     <span className="flex items-center gap-1.5">
                       <StatusPill a={a} />
-                      {a.warnings && a.warnings.length > 0 && (
-                        <span className="text-warn" title={a.warnings.map((w) => w.label).join("\n")}><ShieldAlert className="size-3.5" /></span>
+                      {!a.banned && !a.banUntil && a.warnings?.some((w) => w.severity === "warn") && (
+                        <span className="text-warn" title={"Ranked locked:\n" + a.warnings.filter((w) => w.severity === "warn").map((w) => w.label).join("\n")}><ShieldAlert className="size-3.5" /></span>
                       )}
                     </span>
                   </td>
