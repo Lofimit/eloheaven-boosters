@@ -92,6 +92,7 @@ interface ClientQueue {
 function placements(official: string | null, q?: ClientQueue | null) {
   if (official || !q || !(q.placements > 0)) return null;
   const tier = q.tier || q.prevTier || null;
+  if (!tier) return null; // games left but no rank at all = simply unranked
   return { gamesLeft: q.placements, tier, division: q.tier ? q.division || null : q.prevDivision || null, fromPrevSeason: !q.tier && Boolean(q.prevTier) };
 }
 
