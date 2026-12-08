@@ -60,8 +60,31 @@ func powershell(script string) (string, error) {
 
 func inputBox(prompt, title string) string {
 	esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
-	out, _ := powershell("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::InputBox('" + esc(prompt) + "','" + esc(title) + "','')")
-	return strings.TrimSpace(out)
+	c := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+		"Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::InputBox('"+esc(prompt)+"','"+esc(title)+"','')")
+	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // no console, but the dialog stays visible
+	b, err := c.Output()
+	logf("inputBox: err=%v len=%d", err, len(strings.TrimSpace(string(b))))
+	return strings.TrimSpace(string(b))
+}
+
+/* -------------------------------- logging ------------------------------- */
+
+var logFile *os.File
+
+func logf(format string, a ...any) {
+	if logFile == nil {
+		return
+	}
+	fmt.Fprintf(logFile, time.Now().Format("15:04:05 ")+format+"\n", a...)
+}
+
+func openLog() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	logFile, _ = os.Create(filepath.Join(filepath.Dir(exe), "uploader.log"))
 }
 
 /* -------------------------------- config -------------------------------- */
@@ -83,6 +106,13 @@ func loadConfig() Config {
 	var c Config
 	if b, err := os.ReadFile(configPath()); err == nil {
 		_ = json.Unmarshal(b, &c)
+	}
+	if c.Key == "" { // optional: key.txt next to the exe
+		if exe, err := os.Executable(); err == nil {
+			if b, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "key.txt")); err == nil {
+				c.Key = strings.TrimSpace(string(b))
+			}
+		}
 	}
 	if c.Server == "" {
 		c.Server = defaultServer
@@ -118,15 +148,26 @@ func newLocal(port, password string) *local {
 	}
 }
 
-func (l *local) get(path string, out any) error {
-	req, _ := http.NewRequest("GET", l.base+path, nil)
+func (l *local) get(path string, out any) error { return l.do("GET", path, out) }
+
+func (l *local) do(method, path string, out any) error {
+	var body io.Reader
+	if method == "POST" {
+		body = strings.NewReader("{}")
+	}
+	req, _ := http.NewRequest(method, l.base+path, body)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("Authorization", l.auth)
 	req.Header.Set("Accept", "application/json")
 	res, err := l.hc.Do(req)
 	if err != nil {
+		logf("%s %s -> %v", method, path, err)
 		return err
 	}
 	defer res.Body.Close()
+	logf("%s %s -> %d", method, path, res.StatusCode)
 	if res.StatusCode != 200 {
 		return fmt.Errorf("%s: HTTP %d", path, res.StatusCode)
 	}
@@ -160,7 +201,9 @@ var (
 
 func leagueClient() *local {
 	// 1. Ask Windows for the running LeagueClientUx command line (works for any install folder).
-	if out, err := powershell(`(Get-CimInstance Win32_Process -Filter "name='LeagueClientUx.exe'" | Select-Object -First 1).CommandLine`); err == nil && out != "" {
+	out, err := powershell(`(Get-CimInstance Win32_Process -Filter "name='LeagueClientUx.exe'" | Select-Object -First 1).CommandLine`)
+	logf("LeagueClientUx lookup: err=%v found=%v", err, out != "")
+	if err == nil && out != "" {
 		if p, t := rePort.FindStringSubmatch(out), reToken.FindStringSubmatch(out); p != nil && t != nil {
 			return newLocal(p[1], t[1])
 		}
@@ -445,7 +488,10 @@ func readLeague(lc *local, p *Payload) error {
 			Expires int64          `json:"expiredTimestamp"`
 		} `json:"restrictions"`
 	}
-	if lc.get("/lol-lobby/v2/eligibility/game-select-eligibility-self", &elig) == nil {
+	eligOK := lc.get("/lol-lobby/v2/eligibility/game-select-eligibility-self", &elig) == nil ||
+		lc.do("POST", "/lol-lobby/v2/eligibility/game-select-eligibility-self", &elig) == nil ||
+		lc.do("POST", "/lol-lobby/v2/eligibility/self", &elig) == nil
+	if eligOK {
 		for _, e := range elig {
 			if e.QueueID != 420 && e.QueueID != 440 {
 				continue
@@ -558,7 +604,15 @@ func upload(cfg Config, p *Payload) (map[string]any, int, error) {
 
 func main() {
 	const title = "EloHeaven Uploader"
+	openLog()
+	defer func() {
+		if r := recover(); r != nil {
+			logf("PANIC: %v", r)
+			msgBox(title, fmt.Sprintf("Unexpected error: %v", r), mbIconError)
+		}
+	}()
 	cfg := loadConfig()
+	logf("config: server=%s key_set=%v", cfg.Server, cfg.Key != "")
 	if cfg.Key == "" {
 		cfg.Key = inputBox("Paste your EloHeaven client key (Settings → Desktop client on the website):", title)
 		if cfg.Key == "" {
@@ -576,6 +630,7 @@ func main() {
 	if lc := leagueClient(); lc != nil {
 		lcErr = readLeague(lc, p)
 	}
+	logf("riot client: %v | league client: %v | puuid=%q name=%s#%s champs=%d restrictions=%d", rcErr, lcErr, p.Puuid, p.GameName, p.TagLine, len(p.Champions), len(p.Restrictions))
 	if lcErr != nil && strings.Contains(lcErr.Error(), "different accounts") {
 		msgBox(title, "The Riot Client and League Client are logged into different accounts. Log out and log back in, then try again.", mbIconError)
 		return
@@ -590,6 +645,7 @@ func main() {
 	}
 
 	res, status, err := upload(cfg, p)
+	logf("upload: status=%d err=%v res=%v", status, err, res)
 	if err != nil {
 		msgBox(title, "Couldn't reach "+cfg.Server+".\n\n"+err.Error(), mbIconError)
 		return
@@ -598,6 +654,10 @@ func main() {
 		cfg.Key = ""
 		saveConfig(cfg) // ask again next time
 		msgBox(title, "Your client key was rejected (wrong, regenerated, or no active subscription). Run this again to enter a new one.", mbIconError)
+		return
+	}
+	if status == 404 && strings.Contains(fmt.Sprint(res["message"]), "Route") {
+		msgBox(title, "The website doesn't have the upload feature yet.\n\nDeploy the latest EloHeaven server, then run this again.", mbIconError)
 		return
 	}
 	if status != 200 {

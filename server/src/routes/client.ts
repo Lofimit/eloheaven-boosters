@@ -93,16 +93,18 @@ export default async function clientRoutes(app: FastifyInstance) {
       if (!parsed.success) return reply.code(400).send({ error: "Invalid data from client" });
       const d = parsed.data;
 
-      let acc = q.get<{ id: number; in_use_by: number | null; puuid: string | null }>(
-        "SELECT id, in_use_by, puuid FROM accounts WHERE puuid = ?",
-        [d.puuid],
-      );
-      if (!acc && d.gameName && d.tagLine) {
-        acc = q.get("SELECT id, in_use_by, puuid FROM accounts WHERE riot_id = ? COLLATE NOCASE AND puuid IS NULL", [
-          `${d.gameName}#${d.tagLine}`,
-        ]);
+      // Match by Riot ID. The client's PUUID can't be compared with ours: Riot API PUUIDs are
+      // encrypted per API key, so they differ from the raw PUUID the League Client reports.
+      type Match = { id: number; in_use_by: number | null };
+      let acc: Match | undefined;
+      if (d.gameName && d.tagLine) {
+        const matches = q.all<Match>(
+          "SELECT id, in_use_by FROM accounts WHERE riot_id = ? COLLATE NOCASE ORDER BY (in_use_by = ?) DESC, active DESC, id ASC",
+          [`${d.gameName}#${d.tagLine}`, u.id],
+        );
+        acc = matches[0];
       }
-      if (!acc) return reply.code(404).send({ error: "This account isn't on EloHeaven" });
+      if (!acc) return reply.code(404).send({ error: `${d.gameName ?? "?"}#${d.tagLine ?? "?"} isn't on EloHeaven (check the Riot ID on the website)` });
       if (!isStaff(u.role) && acc.in_use_by !== u.id) {
         return reply.code(403).send({ error: "You can only upload an account you have claimed" });
       }
@@ -110,7 +112,6 @@ export default async function clientRoutes(app: FastifyInstance) {
       const now = Date.now();
       q.run(
         `UPDATE accounts SET
-          puuid = COALESCE(puuid, ?),
           level = COALESCE(?, level), profile_icon = COALESCE(?, profile_icon),
           be = COALESCE(?, be), rp = COALESCE(?, rp),
           champions = COALESCE(?, champions), champion_count = COALESCE(?, champion_count),
@@ -120,7 +121,6 @@ export default async function clientRoutes(app: FastifyInstance) {
           store_synced_at = ?, client_synced_at = ?, updated_at = ?
          WHERE id = ?`,
         [
-          d.puuid,
           d.level ?? null, d.profileIcon ?? null,
           d.be ?? null, d.rp ?? null,
           d.champions ? JSON.stringify(d.champions) : null, d.champions?.length ?? null,
