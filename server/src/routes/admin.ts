@@ -108,7 +108,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       z.object({
         q: z.string().trim().max(40).optional(),
         pool: z.enum(POOLS).optional(),
-        status: z.enum(["in_use", "available", "banned", "inactive", "error", "token_ok"]).optional(),
+        status: z.enum(["in_use", "available", "banned", "warnings", "inactive", "error", "token_ok"]).optional(),
         server: z.enum(SERVER_CODES as [string, ...string[]]).optional(),
         page,
       }),
@@ -122,7 +122,8 @@ export default async function adminRoutes(app: FastifyInstance) {
     const statusSql: Record<string, string> = {
       in_use: "a.in_use_by IS NOT NULL",
       available: "a.in_use_by IS NULL AND a.banned = 0 AND a.active = 1",
-      banned: "a.banned = 1",
+      banned: `(a.banned = 1 OR a.ban_until > ${Date.now()})`,
+      warnings: `(a.restrictions != '[]' OR a.ban_until > ${Date.now()})`,
       inactive: "a.active = 0",
       error: "a.sync_error IS NOT NULL",
       token_ok: "a.token_status = 'ok'",

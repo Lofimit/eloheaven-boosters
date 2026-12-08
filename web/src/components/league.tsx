@@ -14,11 +14,16 @@ export function RankBlock({ label, r, size = "md" }: { label: string; r: QueueRa
       <img src={rankImg(r.tier)} alt="" loading="lazy" className={cx(img, "shrink-0 object-contain drop-shadow-[0_0_10px_rgb(244_170_255_/_0.15)]")} />
       <div className="min-w-0">
         <p className="text-[10px] font-semibold tracking-widest text-muted uppercase">{label}</p>
-        <p className={cx("truncate font-display font-bold", tierColor(r.tier), size === "lg" ? "text-2xl" : "text-sm")}>
+        <p className={cx("truncate font-display font-bold", tierColor(r.tier ?? r.placements?.tier ?? null), size === "lg" ? "text-2xl" : "text-sm")}>
           {rankLabel(r)}
           {r.tier && <span className="ml-1.5 font-sans text-xs font-medium text-muted">{r.lp} LP</span>}
         </p>
-        {r.wins + r.losses > 0 && (
+        {r.placements && (
+          <p className="text-xs text-warn" title={r.placements.fromPrevSeason ? "Rank shown is last season's" : undefined}>
+            Placements · {r.placements.gamesLeft} game{r.placements.gamesLeft === 1 ? "" : "s"} left
+          </p>
+        )}
+        {!r.placements && r.wins + r.losses > 0 && (
           <p className="text-xs text-muted">
             {r.wins}W {r.losses}L · <span className={cx(wr !== null && wr >= 55 ? "text-ok" : wr !== null && wr < 48 ? "text-bad" : "")}>{wr}%</span>
           </p>
@@ -41,7 +46,7 @@ export function ProfileIcon({ id, level, size = "size-14" }: { id: number | null
 }
 
 export function AccountCard({ a, index = 0 }: { a: Account; index?: number }) {
-  const unavailable = a.banned || (a.inUse && !a.inUseByMe);
+  const unavailable = a.banned || Boolean(a.banUntil) || (a.inUse && !a.inUseByMe);
   return (
     <Link
       to={`/account/${a.id}`}
@@ -91,6 +96,7 @@ export function AccountCard({ a, index = 0 }: { a: Account; index?: number }) {
 
 export function StatusPill({ a }: { a: Account }) {
   if (a.banned) return <span className="flex items-center gap-1 font-semibold text-bad"><Ban className="size-3.5" /> Banned</span>;
+  if (a.banUntil) return <span className="flex items-center gap-1 font-semibold text-bad" title={`Until ${new Date(a.banUntil).toLocaleString()}`}><Ban className="size-3.5" /> Tempbanned</span>;
   if (a.inUseByMe) return <span className="font-semibold text-sakura">Yours</span>;
   if (a.inUse) return <span className="flex items-center gap-1 font-semibold text-warn"><UserRound className="size-3.5" /> {a.inUseBy?.username}</span>;
   return <span className="font-semibold text-ok">Available</span>;

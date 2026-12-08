@@ -55,6 +55,16 @@ export interface QueueRank {
   lp: number;
   wins: number;
   losses: number;
+  /** Set while the account is in placements (read by the EloHeaven Uploader). */
+  placements?: { gamesLeft: number; tier: string | null; division: string | null; fromPrevSeason: boolean } | null;
+}
+
+export interface AccountWarning {
+  code: string;
+  label: string;
+  severity: "ban" | "warn";
+  until?: number;
+  gamesRemaining?: number;
 }
 
 export interface Account {
@@ -74,6 +84,10 @@ export interface Account {
   champions?: number[];
   flashOnF: boolean;
   banned: boolean;
+  banUntil: number | null;
+  banInfo?: string | null;
+  warnings?: AccountWarning[];
+  clientSyncedAt?: number | null;
   inGame: boolean;
   trustRequired: number;
   locked: boolean;

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Search, ShieldAlert, Trash2 } from "lucide-react";
 import { api, ApiError, qs } from "../../lib/api";
 import { rankLabel, tierColor, timeAgo } from "../../lib/format";
 import { useDebounced, useMe, useMeta } from "../../lib/hooks";
@@ -44,7 +44,7 @@ export default function AccountsAdmin() {
         </select>
         <select className="input w-auto" value={f.status} onChange={(e) => set("status", e.target.value)} aria-label="Status">
           <option value="">Any status</option><option value="available">Available</option><option value="in_use">In use</option>
-          <option value="banned">Banned</option><option value="inactive">Hidden</option><option value="error">Sync error</option><option value="token_ok">Working token</option>
+          <option value="banned">Banned</option><option value="warnings">Has warnings</option><option value="inactive">Hidden</option><option value="error">Sync error</option><option value="token_ok">Working token</option>
         </select>
         <button className="btn btn-primary" onClick={() => setEditing("new")}><Plus className="size-4" /> New account</button>
       </div>
@@ -68,7 +68,14 @@ export default function AccountsAdmin() {
                   <td className="p-3 capitalize">{a.pool}</td>
                   <td className={cx("p-3", tierColor(a.solo.tier))}>{rankLabel(a.solo)}</td>
                   <td className="p-3">{a.trustRequired}%</td>
-                  <td className="p-3 text-xs"><StatusPill a={a} /></td>
+                  <td className="p-3 text-xs">
+                    <span className="flex items-center gap-1.5">
+                      <StatusPill a={a} />
+                      {a.warnings && a.warnings.length > 0 && (
+                        <span className="text-warn" title={a.warnings.map((w) => w.label).join("\n")}><ShieldAlert className="size-3.5" /></span>
+                      )}
+                    </span>
+                  </td>
                   <td className="p-3 text-xs">
                     <span className={a.syncError ? "text-warn" : "text-muted"} title={a.syncError ?? undefined}>{a.syncError ? "error" : timeAgo(a.rankSyncedAt)}</span>
                   </td>

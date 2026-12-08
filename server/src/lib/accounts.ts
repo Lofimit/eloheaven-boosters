@@ -38,6 +38,10 @@ export interface AccountRow {
   flash_on_f: number;
   banned: number;
   ban_info: string | null;
+  ban_until: number | null;
+  restrictions: string;
+  client_ranked: string | null;
+  client_synced_at: number | null;
   in_game: number;
   refresh_token_enc: string | null;
   token_status: "none" | "ok" | "invalid";
@@ -61,7 +65,7 @@ export const ACCOUNT_COLUMNS = `
   a.level, a.profile_icon,
   a.solo_tier, a.solo_division, a.solo_lp, a.solo_wins, a.solo_losses, a.solo_score,
   a.flex_tier, a.flex_division, a.flex_lp, a.flex_wins, a.flex_losses, a.flex_score,
-  a.be, a.rp, a.refunds, a.champion_count, a.flash_on_f, a.banned, a.ban_info, a.in_game,
+  a.be, a.rp, a.refunds, a.champion_count, a.flash_on_f, a.banned, a.ban_info, a.ban_until, a.restrictions, a.client_ranked, a.client_synced_at, a.in_game,
   a.token_status, a.store_synced_at, a.rank_synced_at, a.sync_error, a.puuid IS NOT NULL AS has_puuid,
   a.refresh_token_enc IS NOT NULL AS has_token,
   a.in_use_by, a.in_use_since, a.lease_expires_at, a.lease_pinned, a.created_at, a.updated_at,
@@ -69,9 +73,44 @@ export const ACCOUNT_COLUMNS = `
 
 export const ACCOUNT_JOINS = `LEFT JOIN users iu ON iu.id = a.in_use_by LEFT JOIN users ow ON ow.id = a.owner_id`;
 
+export interface Restriction {
+  code: string;
+  label: string;
+  severity: "ban" | "warn";
+  until?: number;
+  gamesRemaining?: number;
+}
+interface ClientQueue {
+  placements: number;
+  tier?: string;
+  division?: string;
+  prevTier?: string;
+  prevDivision?: string;
+}
+
+/** Placement info, only while the official API still has no rank for that queue. */
+function placements(official: string | null, q?: ClientQueue | null) {
+  if (official || !q || !(q.placements > 0)) return null;
+  const tier = q.tier || q.prevTier || null;
+  return { gamesLeft: q.placements, tier, division: q.tier ? q.division || null : q.prevDivision || null, fromPrevSeason: !q.tier && Boolean(q.prevTier) };
+}
+
+function parseJson<T>(s: string | null | undefined): T | null {
+  if (!s) return null;
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return null;
+  }
+}
+
 export function serializeAccount(a: AccountRow & { has_puuid?: number; has_token?: number }, viewer: SessionUser, opts: { champions?: boolean } = {}) {
   const staff = isStaff(viewer.role);
   const mine = a.in_use_by === viewer.id;
+  const now = Date.now();
+  const banUntil = a.ban_until && a.ban_until > now ? a.ban_until : null;
+  const restrictions = jsonArray<Restriction>(a.restrictions).filter((r) => !r.until || r.until > now);
+  const ranked = parseJson<{ solo?: ClientQueue; flex?: ClientQueue }>(a.client_ranked);
   return {
     id: a.id,
     pool: a.pool,
@@ -80,8 +119,8 @@ export function serializeAccount(a: AccountRow & { has_puuid?: number; has_token
     server: a.server,
     level: a.level,
     profileIcon: a.profile_icon,
-    solo: { tier: a.solo_tier, division: a.solo_division, lp: a.solo_lp, wins: a.solo_wins, losses: a.solo_losses },
-    flex: { tier: a.flex_tier, division: a.flex_division, lp: a.flex_lp, wins: a.flex_wins, losses: a.flex_losses },
+    solo: { tier: a.solo_tier, division: a.solo_division, lp: a.solo_lp, wins: a.solo_wins, losses: a.solo_losses, placements: placements(a.solo_tier, ranked?.solo) },
+    flex: { tier: a.flex_tier, division: a.flex_division, lp: a.flex_lp, wins: a.flex_wins, losses: a.flex_losses, placements: placements(a.flex_tier, ranked?.flex) },
     be: a.be,
     rp: a.rp,
     refunds: a.refunds,
@@ -89,6 +128,7 @@ export function serializeAccount(a: AccountRow & { has_puuid?: number; has_token
     champions: opts.champions ? jsonArray<number>(a.champions) : undefined,
     flashOnF: Boolean(a.flash_on_f),
     banned: Boolean(a.banned),
+    banUntil,
     inGame: Boolean(a.in_game),
     trustRequired: a.trust_required,
     locked: !staff && viewer.trust_rate < a.trust_required,
@@ -106,6 +146,9 @@ export function serializeAccount(a: AccountRow & { has_puuid?: number; has_token
     // staff-only diagnostics
     notes: staff ? a.notes : undefined,
     syncError: staff ? a.sync_error : undefined,
+    banInfo: staff ? a.ban_info : undefined,
+    warnings: staff ? restrictions : undefined,
+    clientSyncedAt: staff ? a.client_synced_at : undefined,
     hasPuuid: staff ? Boolean(a.has_puuid) : undefined,
     hasToken: staff ? Boolean(a.has_token) : undefined,
     createdAt: a.created_at,
@@ -123,10 +166,11 @@ export function getAccountRow(id: number) {
 export function claimAccount(accountId: number, user: SessionUser) {
   const settings = getSettings();
   return tx(() => {
-    const a = q.get<AccountRow>("SELECT id, pool, active, banned, trust_required, in_use_by FROM accounts WHERE id = ?", [accountId]);
+    const a = q.get<AccountRow>("SELECT id, pool, active, banned, ban_until, trust_required, in_use_by FROM accounts WHERE id = ?", [accountId]);
     if (!a || !a.active) throw notFound("Account not found");
     if (a.in_use_by === user.id) return;
     if (a.banned) throw forbidden("This account is banned");
+    if (a.ban_until && a.ban_until > Date.now()) throw forbidden("This account is temporarily banned");
     if (!isStaff(user.role) && user.trust_rate < a.trust_required) {
       throw forbidden(`This account needs ${a.trust_required}% trust (you have ${user.trust_rate}%)`);
     }

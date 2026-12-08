@@ -70,6 +70,20 @@ export default function AccountDetail() {
             <Ban className="size-4" /> This account is banned and can't be used.
           </div>
         )}
+        {!a.banned && a.banUntil && (
+          <div className="relative mt-6 flex items-center gap-2 rounded-xl border border-bad/30 bg-bad/10 p-3 text-sm text-bad">
+            <Ban className="size-4" /> Temporarily banned until {fmtDateTime(a.banUntil)}.
+          </div>
+        )}
+        {a.warnings && a.warnings.length > 0 && (
+          <div className="relative mt-4 rounded-xl border border-warn/30 bg-warn/10 p-3 text-sm text-warn">
+            <p className="mb-1 flex items-center gap-2 font-semibold"><ShieldAlert className="size-4" /> Staff warnings</p>
+            <ul className="list-disc space-y-0.5 pl-6">
+              {a.warnings.map((w) => <li key={w.code} className={w.severity === "ban" ? "text-bad" : undefined}>{w.label}</li>)}
+            </ul>
+            {a.clientSyncedAt && <p className="mt-1 text-xs opacity-70">From the uploader, {timeAgo(a.clientSyncedAt)}</p>}
+          </div>
+        )}
         <div className="relative mt-6 border-t border-line pt-6">
           <AccountActions a={a} />
         </div>

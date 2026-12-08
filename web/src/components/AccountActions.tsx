@@ -140,8 +140,8 @@ export function AccountActions({ a, compact }: { a: Account; compact?: boolean }
     );
   }
 
-  const disabled = a.banned || a.inUse || a.locked;
-  const reason = a.banned ? "This account is banned" : a.inUse ? `In use by ${a.inUseBy?.username}` : a.locked ? `Needs ${a.trustRequired}% trust` : null;
+  const disabled = a.banned || Boolean(a.banUntil) || a.inUse || a.locked;
+  const reason = a.banned ? "This account is banned" : a.banUntil ? `Tempbanned until ${new Date(a.banUntil).toLocaleString()}` : a.inUse ? `In use by ${a.inUseBy?.username}` : a.locked ? `Needs ${a.trustRequired}% trust` : null;
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button className="btn btn-primary px-6" disabled={disabled || claim.isPending} onClick={() => claim.mutate()}>

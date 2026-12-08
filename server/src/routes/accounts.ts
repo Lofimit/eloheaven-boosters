@@ -52,7 +52,7 @@ export default async function accountRoutes(app: FastifyInstance) {
     if (f.minTier) where.push("a.solo_score >= ?"), params.push(tierFloor(f.minTier));
     if (f.champion) where.push("EXISTS (SELECT 1 FROM json_each(a.champions) WHERE value = ?)"), params.push(f.champion);
     if (f.minBe !== undefined) where.push("a.be >= ?"), params.push(f.minBe);
-    if (f.available) where.push("a.in_use_by IS NULL AND a.banned = 0");
+    if (f.available) where.push(`a.in_use_by IS NULL AND a.banned = 0 AND COALESCE(a.ban_until, 0) < ${Date.now()}`);
     if (f.q) where.push("a.riot_id LIKE ? ESCAPE '\\'"), params.push(`%${f.q.replace(/[\\%_]/g, (m) => "\\" + m)}%`);
 
     const whereSql = where.join(" AND ");

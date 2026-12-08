@@ -7,13 +7,52 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { q } from "../db.js";
 import { decrypt } from "../lib/crypto.js";
+import { logActivity } from "../lib/activity.js";
 import { isStaff, type Role } from "../lib/league.js";
 
 const keyBody = z.object({ userkey: z.string().trim().min(8).max(64) });
 const limit = { rateLimit: { max: 30, timeWindow: "1 minute" } };
 
-function userForKey(raw: unknown): { id: number } | null {
-  const parsed = keyBody.safeParse(raw ?? {});
+const tierStr = z.string().trim().max(20).optional();
+const queueBody = z.object({
+  placements: z.number().int().min(0).max(20),
+  tier: tierStr,
+  division: z.string().trim().max(4).optional(),
+  prevTier: tierStr,
+  prevDivision: z.string().trim().max(4).optional(),
+});
+
+// Snapshot read from the local League Client by the EloHeaven uploader (.exe).
+const snapshotBody = z.object({
+  puuid: z.string().trim().min(10).max(100),
+  gameName: z.string().trim().max(64).optional(),
+  tagLine: z.string().trim().max(16).optional(),
+  level: z.number().int().min(0).max(10000).optional(),
+  profileIcon: z.number().int().min(0).max(1_000_000).optional(),
+  be: z.number().int().min(0).max(100_000_000).optional(),
+  rp: z.number().int().min(0).max(100_000_000).optional(),
+  champions: z.array(z.number().int().positive().max(100_000)).max(1000).optional(),
+  banned: z.boolean().optional(),
+  banUntil: z.number().int().positive().nullable().optional(),
+  banInfo: z.string().max(2000).nullable().optional(),
+  restrictions: z
+    .array(
+      z.object({
+        code: z.string().max(100),
+        label: z.string().max(200),
+        severity: z.enum(["ban", "warn"]),
+        until: z.number().int().positive().optional(),
+        gamesRemaining: z.number().int().min(0).max(10_000).optional(),
+      }),
+    )
+    .max(30)
+    .optional(),
+  solo: queueBody.optional(),
+  flex: queueBody.optional(),
+});
+
+function userForKey(raw: unknown): { id: number; role: Role } | null {
+  const parsed = keyBody.safeParse({ userkey: (raw as any)?.userkey });
   if (!parsed.success) return null;
   const now = Date.now();
   const u = q.get<{ id: number; role: Role; banned: number; sub: number | null }>(
@@ -23,7 +62,7 @@ function userForKey(raw: unknown): { id: number } | null {
     [now, now, parsed.data.userkey],
   );
   if (!u || u.banned || (!u.sub && !isStaff(u.role))) return null;
-  return { id: u.id };
+  return { id: u.id, role: u.role };
 }
 
 export default async function clientRoutes(app: FastifyInstance) {
@@ -43,6 +82,66 @@ export default async function clientRoutes(app: FastifyInstance) {
       if (!acc) return reply.code(404).send({ error: "No active account" });
       reply.header("Cache-Control", "no-store");
       return { credentials: { username: decrypt(acc.login_enc), password: decrypt(acc.password_enc) } };
+    });
+
+    // Upload of account data read from the local League Client (EloHeaven uploader .exe).
+    // Staff can update any account; members only the account they currently hold.
+    app.post(`${prefix}/accountdata`, { config: limit }, async (req, reply) => {
+      const u = userForKey(req.body);
+      if (!u) return reply.code(403).send({ error: "Invalid or expired client key" });
+      const parsed = snapshotBody.safeParse(req.body);
+      if (!parsed.success) return reply.code(400).send({ error: "Invalid data from client" });
+      const d = parsed.data;
+
+      let acc = q.get<{ id: number; in_use_by: number | null; puuid: string | null }>(
+        "SELECT id, in_use_by, puuid FROM accounts WHERE puuid = ?",
+        [d.puuid],
+      );
+      if (!acc && d.gameName && d.tagLine) {
+        acc = q.get("SELECT id, in_use_by, puuid FROM accounts WHERE riot_id = ? COLLATE NOCASE AND puuid IS NULL", [
+          `${d.gameName}#${d.tagLine}`,
+        ]);
+      }
+      if (!acc) return reply.code(404).send({ error: "This account isn't on EloHeaven" });
+      if (!isStaff(u.role) && acc.in_use_by !== u.id) {
+        return reply.code(403).send({ error: "You can only upload an account you have claimed" });
+      }
+
+      const now = Date.now();
+      q.run(
+        `UPDATE accounts SET
+          puuid = COALESCE(puuid, ?),
+          level = COALESCE(?, level), profile_icon = COALESCE(?, profile_icon),
+          be = COALESCE(?, be), rp = COALESCE(?, rp),
+          champions = COALESCE(?, champions), champion_count = COALESCE(?, champion_count),
+          banned = COALESCE(?, banned), ban_info = CASE WHEN ? IS NULL THEN ban_info ELSE ? END,
+          ban_until = CASE WHEN ? IS NULL THEN ban_until ELSE ? END,
+          restrictions = ?, client_ranked = COALESCE(?, client_ranked),
+          store_synced_at = ?, client_synced_at = ?, updated_at = ?
+         WHERE id = ?`,
+        [
+          d.puuid,
+          d.level ?? null, d.profileIcon ?? null,
+          d.be ?? null, d.rp ?? null,
+          d.champions ? JSON.stringify(d.champions) : null, d.champions?.length ?? null,
+          d.banned === undefined ? null : d.banned ? 1 : 0,
+          d.banned === undefined ? null : 1, d.banInfo ?? null,
+          // Ban state was read (banned is sent) -> trust it fully, including "no tempban".
+          d.banned === undefined ? null : 1, d.banUntil ?? null,
+          JSON.stringify(d.restrictions ?? []),
+          d.solo || d.flex ? JSON.stringify({ solo: d.solo, flex: d.flex }) : null,
+          now, now, now, acc.id,
+        ],
+      );
+      logActivity(req, "account.client_upload", {
+        userId: u.id,
+        accountId: acc.id,
+        details: {
+          champions: d.champions?.length ?? null, be: d.be ?? null, rp: d.rp ?? null,
+          banned: d.banned ?? null, banUntil: d.banUntil ?? null, warnings: d.restrictions?.map((r) => r.label) ?? [],
+        },
+      });
+      return { ok: true, accountId: acc.id, champions: d.champions?.length ?? null };
     });
 
     // hCaptcha page shown inside the desktop client's webview when Riot asks for a captcha.

@@ -198,6 +198,13 @@ const migrations: string[] = [
   `,
   // 2: staff can pin a held account so it never auto-releases.
   `ALTER TABLE accounts ADD COLUMN lease_pinned INTEGER NOT NULL DEFAULT 0;`,
+  // 3: data uploaded by the EloHeaven Uploader (.exe): tempbans, ranked locks/warnings, placements.
+  `
+  ALTER TABLE accounts ADD COLUMN ban_until INTEGER;
+  ALTER TABLE accounts ADD COLUMN restrictions TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE accounts ADD COLUMN client_ranked TEXT;
+  ALTER TABLE accounts ADD COLUMN client_synced_at INTEGER;
+  `,
 ];
 
 function migrate() {

@@ -6,6 +6,10 @@ export const GAME_ROLES = ["Top", "Jungle", "Mid", "Bot", "Support"] as const;
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
 export function rankLabel(r: QueueRank): string {
+  if (r.placements) {
+    const p = r.placements;
+    return "[P] " + (p.tier ? [cap(p.tier), p.division].filter(Boolean).join(" ") : "Unranked");
+  }
   if (!r.tier) return "Unranked";
   return [cap(r.tier), r.division].filter(Boolean).join(" ");
 }
